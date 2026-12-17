@@ -5,5 +5,10 @@ services:
       - "8000:8000"
     environment:
       - PYTHONUNBUFFERED=1
-    # Model weights should download at build/first-run from public sources — no
-    # private registries or secrets. Add a volume here if you want to cache them.
+      - INFERENCE_WORKERS=2
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

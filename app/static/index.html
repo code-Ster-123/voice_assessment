@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Caller Attribute Inference</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --good: #22c55e;
+      --degraded: #f59e0b;
+      --insufficient: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2rem 1rem;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main { max-width: 720px; margin: 0 auto; }
+    h1 { margin: 0 0 0.25rem; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); margin: 0 0 1.5rem; font-size: 0.92rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.1rem;
+    }
+    h2 { margin: 0 0 0.75rem; font-size: 1.05rem; }
+    .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    button {
+      background: var(--accent);
+      color: #082f49;
+      border: 0;
+      border-radius: 6px;
+      padding: 0.55rem 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #334155; color: var(--text); }
+    button.danger { background: #ef4444; color: #fff; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .meter-track {
+      width: 100%;
+      height: 8px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 0.75rem 0 0.35rem;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--good);
+      transition: width 60ms linear;
+    }
+    .meta { color: var(--muted); font-size: 0.85rem; }
+    input[type="file"] { width: 100%; margin-bottom: 0.75rem; color: var(--muted); }
+    audio { width: 100%; margin-top: 0.75rem; display: none; }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .badge.good { background: rgba(34, 197, 94, 0.18); color: var(--good); }
+    .badge.degraded { background: rgba(245, 158, 11, 0.18); color: var(--degraded); }
+    .badge.insufficient { background: rgba(239, 68, 68, 0.18); color: var(--insufficient); }
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.45rem 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .kv:last-of-type { border-bottom: 0; }
+    pre {
+      margin: 0.75rem 0 0;
+      padding: 0.75rem;
+      background: #0f172a;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.82rem;
+    }
+    .error { color: #fca5a5; font-size: 0.9rem; margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Caller Attribute Inference</h1>
+    <p class="subtitle">In-memory audio analysis: record via WebAudio (16 kHz PCM WAV) or upload a compressed file.</p>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Record Microphone</h2>
+        <div class="row">
+          <button id="recStartBtn" type="button">Start Recording</button>
+          <button id="recStopBtn" type="button" class="danger" disabled>Stop &amp; Analyze</button>
+        </div>
+        <div class="meter-track"><div id="levelFill" class="meter-fill"></div></div>
+        <div id="recStatus" class="meta">Idle (max 15s, WebAudio AudioWorklet)</div>
+        <audio id="recPreview" controls></audio>
+      </section>
+
+      <section class="card">
+        <h2>Upload Audio File</h2>
+        <form id="uploadForm">
+          <input id="fileInput" type="file" accept="audio/*" />
+          <button id="uploadBtn" type="submit" disabled>Analyze File</button>
+        </form>
+        <div id="uploadStatus" class="meta">Direct multipart upload (WAV, MP3, WebM, OGG, M4A)</div>
+      </section>
+    </div>
+
+    <section class="card" id="resultCard" hidden>
+      <div class="row" style="justify-content: space-between; margin-bottom: 0.5rem;">
+        <h2 style="margin: 0;">Prediction</h2>
+        <span id="qualityBadge" class="badge"></span>
+      </div>
+      <div class="kv">
+        <span>Gender</span>
+        <strong id="genderValue">—</strong>
+      </div>
+      <div class="meter-track"><div id="confFill" class="meter-fill" style="background: var(--accent);"></div></div>
+      <div class="kv">
+        <span>Age Bracket</span>
+        <span id="ageValue" class="meta">—</span>
+      </div>
+      <div class="kv">
+        <span>Language</span>
+        <span id="langValue" class="meta">—</span>
+      </div>
+      <div class="kv">
+        <span>Latency (server / total)</span>
+        <span id="latencyValue" class="meta">—</span>
+      </div>
+      <pre id="rawJson"></pre>
+    </section>
+
+    <div id="errorMsg" class="error" hidden></div>
+  </main>
+
+  <script>
+    const TARGET_SR = 16000;
+    const MAX_RECORD_MS = 15000;
+
+    const recStartBtn = document.getElementById("recStartBtn");
+    const recStopBtn = document.getElementById("recStopBtn");
+    const levelFill = document.getElementById("levelFill");
+    const recStatus = document.getElementById("recStatus");
+    const recPreview = document.getElementById("recPreview");
+
+    const uploadForm = document.getElementById("uploadForm");
+    const fileInput = document.getElementById("fileInput");
+    const uploadBtn = document.getElementById("uploadBtn");
+    const uploadStatus = document.getElementById("uploadStatus");
+
+    const resultCard = document.getElementById("resultCard");
+    const qualityBadge = document.getElementById("qualityBadge");
+    const genderValue = document.getElementById("genderValue");
+    const confFill = document.getElementById("confFill");
+    const ageValue = document.getElementById("ageValue");
+    const langValue = document.getElementById("langValue");
+    const latencyValue = document.getElementById("latencyValue");
+    const rawJson = document.getElementById("rawJson");
+    const errorMsg = document.getElementById("errorMsg");
+
+    let audioCtx = null;
+    let mediaStream = null;
+    let workletNode = null;
+    let sourceNode = null;
+    let muteGain = null;
+    let recordedChunks = [];
+    let totalSamples = 0;
+    let recTimer = null;
+    let recStartedAt = 0;
+    let previewUrl = null;
+
+    function showError(msg) {
+      errorMsg.textContent = msg;
+      errorMsg.hidden = !msg;
+    }
+
+    function downsampleFloat32(samples, inputSr, targetSr) {
+      if (inputSr === targetSr || samples.length === 0) {
+        return samples;
+      }
+      const ratio = inputSr / targetSr;
+      const outLength = Math.max(1, Math.floor(samples.length / ratio));
+      const out = new Float32Array(outLength);
+      for (let i = 0; i < outLength; i++) {
+        const start = Math.floor(i * ratio);
+        const end = Math.min(samples.length, Math.floor((i + 1) * ratio));
+        if (end <= start + 1) {
+          out[i] = samples[Math.min(start, samples.length - 1)];
+        } else {
+          let sum = 0;
+          for (let j = start; j < end; j++) {
+            sum += samples[j];
+          }
+          out[i] = sum / (end - start);
+        }
+      }
+      return out;
+    }
+
+    function encodeWav16(samples, sampleRate) {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      };
+
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, samples.length * 2, true);
+
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++, offset += 2) {
+        const clamped = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+      }
+      return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    async function sendForAnalysis(blob, filename, statusEl) {
+      showError("");
+      statusEl.textContent = "Analyzing...";
+      const form = new FormData();
+      form.append("audio", blob, filename);
+
+      const t0 = performance.now();
+      const res = await fetch("/analyze", { method: "POST", body: form });
+      const clientMs = Math.round(performance.now() - t0);
+      const body = await res.json();
+      if (!res.ok) {
+        throw new Error(body.detail || `Request failed (${res.status})`);
+      }
+
+      resultCard.hidden = false;
+      qualityBadge.textContent = body.audio_quality;
+      qualityBadge.className = `badge ${body.audio_quality}`;
+
+      const confPct = Math.round((body.gender.confidence || 0) * 100);
+      genderValue.textContent = `${body.gender.prediction} (${confPct}%)`;
+      confFill.style.width = `${confPct}%`;
+
+      ageValue.textContent = `${body.age_bracket.prediction} (${Math.round((body.age_bracket.confidence || 0) * 100)}%)`;
+      langValue.textContent = `${body.language.prediction} (${Math.round((body.language.confidence || 0) * 100)}%)`;
+      latencyValue.textContent = `${body.processing_ms} ms / ${clientMs} ms`;
+      rawJson.textContent = JSON.stringify(body, null, 2);
+      statusEl.textContent = `Done (${body.processing_ms} ms server)`;
+    }
+
+    async function cleanupRecorder() {
+      if (recTimer) {
+        clearInterval(recTimer);
+        recTimer = null;
+      }
+      if (workletNode) {
+        workletNode.port.onmessage = null;
+        workletNode.disconnect();
+        workletNode = null;
+      }
+      if (sourceNode) {
+        sourceNode.disconnect();
+        sourceNode = null;
+      }
+      if (muteGain) {
+        muteGain.disconnect();
+        muteGain = null;
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+      if (audioCtx) {
+        await audioCtx.close();
+        audioCtx = null;
+      }
+      levelFill.style.width = "0%";
+    }
+
+    async function startRecording() {
+      showError("");
+      if (!window.isSecureContext || !navigator.mediaDevices || !window.AudioWorkletNode) {
+        showError("WebAudio AudioWorklet requires a secure context (localhost or HTTPS) and modern browser.");
+        return;
+      }
+
+      recordedChunks = [];
+      totalSamples = 0;
+      recStartBtn.disabled = true;
+
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        });
+        audioCtx = new AudioContext({ sampleRate: TARGET_SR });
+        await audioCtx.audioWorklet.addModule("/static/pcm-worklet.js");
+
+        sourceNode = audioCtx.createMediaStreamSource(mediaStream);
+        workletNode = new AudioWorkletNode(audioCtx, "pcm-capture-processor");
+        muteGain = audioCtx.createGain();
+        muteGain.gain.value = 0;
+
+        workletNode.port.onmessage = (event) => {
+          const chunk = event.data;
+          recordedChunks.push(chunk);
+          totalSamples += chunk.length;
+
+          let sumSq = 0;
+          for (let i = 0; i < chunk.length; i++) {
+            sumSq += chunk[i] * chunk[i];
+          }
+          const rms = Math.sqrt(sumSq / chunk.length);
+          const pct = Math.min(100, Math.round(rms * 400));
+          levelFill.style.width = `${pct}%`;
+        };
+
+        sourceNode.connect(workletNode);
+        workletNode.connect(muteGain);
+        muteGain.connect(audioCtx.destination);
+
+        recStartedAt = Date.now();
+        recStopBtn.disabled = false;
+        recTimer = setInterval(() => {
+          const elapsedMs = Date.now() - recStartedAt;
+          recStatus.textContent = `Recording ${(elapsedMs / 1000).toFixed(1)}s @ ${audioCtx.sampleRate} Hz`;
+          if (elapsedMs >= MAX_RECORD_MS) {
+            stopAndAnalyze();
+          }
+        }, 100);
+      } catch (err) {
+        await cleanupRecorder();
+        recStartBtn.disabled = false;
+        recStopBtn.disabled = true;
+        recStatus.textContent = "Idle";
+        showError(`Microphone error: ${err.message}`);
+      }
+    }
+
+    async function stopAndAnalyze() {
+      recStopBtn.disabled = true;
+      const sampleRate = audioCtx ? audioCtx.sampleRate : TARGET_SR;
+      await cleanupRecorder();
+      recStartBtn.disabled = false;
+
+      if (totalSamples === 0) {
+        recStatus.textContent = "No audio captured";
+        return;
+      }
+
+      const merged = new Float32Array(totalSamples);
+      let offset = 0;
+      for (const chunk of recordedChunks) {
+        merged.set(chunk, offset);
+        offset += chunk.length;
+      }
+      recordedChunks = [];
+
+      const resampled = downsampleFloat32(merged, sampleRate, TARGET_SR);
+      const wavBlob = encodeWav16(resampled, TARGET_SR);
+
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+      previewUrl = URL.createObjectURL(wavBlob);
+      recPreview.src = previewUrl;
+      recPreview.style.display = "block";
+
+      try {
+        await sendForAnalysis(wavBlob, "recording.wav", recStatus);
+      } catch (err) {
+        recStatus.textContent = "Analysis failed";
+        showError(err.message);
+      }
+    }
+
+    recStartBtn.addEventListener("click", startRecording);
+    recStopBtn.addEventListener("click", stopAndAnalyze);
+
+    fileInput.addEventListener("change", () => {
+      uploadBtn.disabled = !fileInput.files || fileInput.files.length === 0;
+    });
+
+    uploadForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+
+      uploadBtn.disabled = true;
+      try {
+        await sendForAnalysis(file, file.name, uploadStatus);
+      } catch (err) {
+        uploadStatus.textContent = "Upload failed";
+        showError(err.message);
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

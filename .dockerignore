@@ -1,0 +1,16 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+.DS_Store
+*.egg-info/
+.env
+eval_cache/
+samples/*.wav
+samples/*.mp3
+samples/*.flac
+samples/*.ogg
+samples/*.webm
+samples/*.m4a

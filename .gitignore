@@ -6,3 +6,10 @@ venv/
 .pytest_cache/
 .DS_Store
 *.egg-info/
+eval_cache/
+samples/*.wav
+samples/*.mp3
+samples/*.flac
+samples/*.ogg
+samples/*.webm
+samples/*.m4a

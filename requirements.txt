@@ -1,8 +1,15 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
 fastapi==0.115.5
 uvicorn[standard]==0.32.1
 python-multipart==0.0.17
 pydantic==2.10.3
 numpy==2.1.3
+scipy==1.14.1
+soundfile==0.13.1
+onnxruntime==1.20.1
+torch==2.5.1+cpu
+torchaudio==2.5.1+cpu
+safetensors==0.5.0
+huggingface-hub==0.30.2
+httpx==0.27.2
 pytest==8.3.4
-# Add whatever your approach needs, e.g.:
-#   librosa  soundfile  torch  speechbrain  transformers  openai-whisper  pyannote.audio
