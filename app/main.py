@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.audio import (
+    MAX_UPLOAD_BYTES,
     TARGET_SR,
     AudioDecodeError,
     SpeechSegment,
@@ -167,12 +168,34 @@ async def healthz() -> dict[str, bool]:
     return {"ok": True}
 
 
+async def _read_bounded_upload(
+    audio: UploadFile,
+    max_bytes: int = MAX_UPLOAD_BYTES,
+    chunk_size: int = 256 * 1024,
+) -> bytes:
+    """Read uploaded bytes in chunks, aborting before buffering oversized payloads."""
+    if audio.size is not None and audio.size > max_bytes:
+        raise AudioDecodeError(f"Audio payload exceeds max size of {max_bytes} bytes.")
+
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await audio.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise AudioDecodeError(f"Audio payload exceeds max size of {max_bytes} bytes.")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @app.post("/analyze", response_model=AnalyzeResponse)
 async def analyze(audio: UploadFile = File(...)) -> AnalyzeResponse | JSONResponse:
     t0 = time.perf_counter()
     contact_id = str(uuid.uuid4())
     try:
-        raw = await audio.read()
+        raw = await _read_bounded_upload(audio)
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(_get_executor(), _process, raw, contact_id, t0)
     except AudioDecodeError as exc:

@@ -13,7 +13,7 @@ import soundfile as sf
 from fastapi.testclient import TestClient
 
 import app.main as main_module
-from app.audio import TARGET_SR, analyze_audio_quality
+from app.audio import MAX_UPLOAD_BYTES, TARGET_SR, analyze_audio_quality
 from app.main import app
 
 
@@ -36,6 +36,7 @@ def test_ui_index_and_worklet_served() -> None:
         assert index_res.status_code == 200
         assert "text/html" in index_res.headers["content-type"]
         assert "/static/pcm-worklet.js" in index_res.text
+        assert "File size too large (please upload something below 10 MB)." in index_res.text
 
         worklet_res = client.get("/static/pcm-worklet.js")
         assert worklet_res.status_code == 200
@@ -149,3 +150,26 @@ def test_unexpected_exception_returns_sanitized_500(monkeypatch: pytest.MonkeyPa
     assert body["detail"] == "internal error"
     assert "contact_id" in body
     assert "secret-stack-detail" not in res.text
+
+
+def test_analyze_oversized_upload_stops_before_processing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = False
+
+    def fail_if_called(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("_process should not be called for oversized uploads")
+
+    monkeypatch.setattr(main_module, "_process", fail_if_called)
+
+    oversized = b"\x00" * (MAX_UPLOAD_BYTES + 1024)
+    with TestClient(app) as client:
+        res = client.post("/analyze", files={"audio": ("huge.wav", oversized, "audio/wav")})
+
+    assert res.status_code == 200
+    body = res.json()
+    assert called is False
+    assert body["audio_quality"] == "insufficient"
+    assert body["gender"] == {"prediction": "unknown", "confidence": 0.0}

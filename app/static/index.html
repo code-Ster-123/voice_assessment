@@ -158,6 +158,8 @@
   <script>
     const TARGET_SR = 16000;
     const MAX_RECORD_MS = 15000;
+    const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+    const TOO_LARGE_MSG = "File size too large (please upload something below 10 MB).";
 
     const recStartBtn = document.getElementById("recStartBtn");
     const recStopBtn = document.getElementById("recStopBtn");
@@ -408,13 +410,31 @@
     recStopBtn.addEventListener("click", stopAndAnalyze);
 
     fileInput.addEventListener("change", () => {
-      uploadBtn.disabled = !fileInput.files || fileInput.files.length === 0;
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        uploadBtn.disabled = true;
+        return;
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        uploadBtn.disabled = true;
+        uploadStatus.textContent = "File exceeds 10 MB limit";
+        showError(TOO_LARGE_MSG);
+        return;
+      }
+      showError("");
+      uploadStatus.textContent = `Selected ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+      uploadBtn.disabled = false;
     });
 
     uploadForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const file = fileInput.files && fileInput.files[0];
       if (!file) return;
+      if (file.size > MAX_UPLOAD_BYTES) {
+        showError(TOO_LARGE_MSG);
+        uploadStatus.textContent = "File exceeds 10 MB limit";
+        return;
+      }
 
       uploadBtn.disabled = true;
       try {
@@ -423,7 +443,7 @@
         uploadStatus.textContent = "Upload failed";
         showError(err.message);
       } finally {
-        uploadBtn.disabled = false;
+        uploadBtn.disabled = file.size > MAX_UPLOAD_BYTES;
       }
     });
   </script>
