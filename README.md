@@ -93,6 +93,8 @@ Example response:
 docker compose up --build
 ```
 
+> **Caveat:** Although Uvicorn inside the container binds to `0.0.0.0:8000` (and logs `http://0.0.0.0:8000`), open the UI/API from your host browser at **`http://localhost:8000/`** (or `http://127.0.0.1:8000/`) rather than `0.0.0.0:8000`. Browsers only expose `navigator.mediaDevices` and WebAudio `AudioWorklet` in a secure context (`localhost` / `127.0.0.1` / `HTTPS`).
+
 ---
 
 ## Evaluation Harness & Concurrency Capacity (`scripts/eval.py`)
@@ -120,7 +122,7 @@ python -m scripts.eval --manifest path/to/manifest.jsonl --limit 100
 | `telephony_8k` | **100.0%** (35/35) | 87.5% | 0.9331 | 0.0751 | `32 / 3 / 5` | 97.2 / 124.4 ms |
 | `noisy_8db` (+8 dB SNR) | **97.2%** (35/36) | 87.5% | 0.9194 | 0.0996 | `18 / 18 / 4` | 95.7 / 111.0 ms |
 
-- **Answered Acc vs. Overall Acc:** `Answered Acc` is measured **post-`audio_quality` filtering** (excluding clips marked `insufficient`, which abstain with `"unknown"`). In the `clean` split, the 3 `insufficient` abstentions had `4.48–4.64 s` of valid speech out of `5.0 s`, but were false-rejected because ~0.36–0.52 s of inter-word breaths/unvoiced consonants outside the VAD mask gave `snr_db` between `-2.2` and `+0.8 dB`.
+- **Answered Acc vs. Overall Acc:** `Answered Acc` is measured **post-`audio_quality` filtering** (excluding clips marked `insufficient`, which abstain with `"unknown"`). In the `clean` split, the 3 `insufficient` abstentions (`rms_db = -29.8` to `-22.9 dBFS`, `0.0` clipping) were **intelligible speech** with `4.48–4.64 s` of active speech out of `5.0 s`, false-rejected because ~0.36–0.52 s of inter-word breaths/unvoiced consonants outside the VAD mask produced `snr_db` between `-2.2` and `+0.8 dB`. Tuning `QualityThresholds.min_noise_frame_ratio` upward (or taking a lower percentile of non-speech frame power instead of the mean) is the immediate next refinement to avoid false-rejecting dense speech.
 - On `noisy_8db`, mean confidence was **0.9153** on correct predictions vs. **0.6220** on the single error.
 
 ### Concurrent Throughput & Queuing Threshold (`INFERENCE_WORKERS=2`)
